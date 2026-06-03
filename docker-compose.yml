@@ -1,0 +1,81 @@
+services:
+  headroom:
+    build: .
+    container_name: headroom-proxy
+    entrypoint: ["headroom", "proxy"]
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      HOME: /tmp/headroom-home
+      HEADROOM_HOST: 0.0.0.0
+      HEADROOM_PORT: ${HEADROOM_PORT:-8787}
+      HEADROOM_MODE: ${HEADROOM_MODE:-token}
+      HEADROOM_TELEMETRY: ${HEADROOM_TELEMETRY:-off}
+      HEADROOM_WORKSPACE_DIR: /tmp/headroom-home/.headroom
+      HEADROOM_CONFIG_DIR: /tmp/headroom-home/.headroom/config
+      # Cache the kompress ONNX model inside the persisted volume so it is
+      # downloaded once, not on every restart (otherwise the proxy blocks on
+      # a HuggingFace download at boot and :8787 stays unbound = healthcheck 7).
+      HF_HOME: /tmp/headroom-home/.headroom/hf-cache
+      # The proxy downloads its compression/embedding models from HuggingFace at
+      # boot (kompress-base, ModernBERT, all-MiniLM). Unauthenticated requests
+      # hang on HF's Xet backend and :8787 never binds. An HF_TOKEN authenticates
+      # the requests so Xet works and rate limits lift.
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Belt-and-suspenders: if the token is missing/Xet still stalls, fall back
+      # to the classic HTTPS path and cap the timeout so boot can't hang forever.
+      HF_HUB_DISABLE_XET: ${HF_HUB_DISABLE_XET:-1}
+      HF_XET_DISABLE: ${HF_HUB_DISABLE_XET:-1}
+      HF_HUB_DOWNLOAD_TIMEOUT: "30"
+      # Point Headroom proxy to your llama.cpp OpenAI-compatible API (same host)
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://localhost:8001}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      # Persistent memory and config storage
+      - headroom-data:/tmp/headroom-home/.headroom
+    command: >
+      --host 0.0.0.0
+      --port ${HEADROOM_PORT:-8787}
+      --openai-api-url ${OPENAI_BASE_URL:-http://localhost:8001}
+      --mode ${HEADROOM_MODE:-token}
+      --code-aware
+      --memory
+      --learn
+      --min-evidence ${HEADROOM_MIN_EVIDENCE:-5}
+      --memory-top-k ${HEADROOM_MEMORY_TOP_K:-10}
+
+  # Web dashboard (headroom-gui). Reads the proxy's /stats, /health, /metrics
+  # endpoints and renders live token-savings charts. Reachable from the LAN
+  # at http://<server-ip>:${HEADROOM_GUI_PORT}.
+  headroom-gui:
+    image: node:22-alpine
+    container_name: headroom-gui
+    restart: unless-stopped
+    depends_on:
+      - headroom
+    # Bridge networking with a published port (like your other containers, e.g.
+    # llama.cpp). Docker's iptables rules expose this through the DOCKER chain,
+    # so it's reachable from the LAN without a ufw rule. (Host networking put it
+    # behind ufw, which drops :3000 — that was the connection timeout.)
+    ports:
+      - "${HEADROOM_GUI_PORT:-3000}:3000"
+    extra_hosts:
+      # Lets this bridged container reach the host-network proxy on :8787.
+      - "host.docker.internal:host-gateway"
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache socat >/dev/null 2>&1
+        # headroom-gui's server binds 127.0.0.1 only (no flag), so run it on an
+        # internal loopback port (9000) and front it with socat on 0.0.0.0:3000
+        # so the published port can reach it. /api/* calls are forwarded to the
+        # proxy at HEADROOM_URL.
+        GUI_PORT=9000 \
+        HEADROOM_URL=http://${HEADROOM_PROXY_HOST:-192.168.0.3}:${HEADROOM_PORT:-8787} \
+        npx -y headroom-gui _serve &
+        exec socat TCP-LISTEN:3000,fork,reuseaddr TCP:127.0.0.1:9000
+
+volumes:
+  headroom-data:
+    driver: local
