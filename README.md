@@ -117,13 +117,26 @@ Configure your IDE with:
 | **API Base URL** | `http://<YOUR_SERVER_IP>:8787` |
 | **Model** | Your backend model name |
 
-#### 2. Direct Connection (Claude Code / Extensions)
+#### 2. Direct Connection (Claude Code / Extensions) — OAuth Subscription
 
-Claude Code and compatible extensions can connect directly through Headroom using `ANTHROPIC_BASE_URL`. Your existing OAuth session continues to work — credentials are forwarded through the proxy automatically.
+Claude Code and compatible extensions can connect directly through Headroom using `ANTHROPIC_BASE_URL`. Your existing OAuth session (from `claude login` or Claude Desktop) continues to work — credentials are forwarded through the proxy automatically. **No API key required.**
 
 ```
 IDE → Headroom (:8787) → Compressed → Anthropic API
 ```
+
+**Prerequisite — Configure Headroom backend:** Set `HEADROOM_BACKEND=anthropic` in your `.env` file:
+
+```bash
+# .env
+HEADROOM_BACKEND=anthropic
+```
+
+Then restart: `docker compose down && docker compose up -d`
+
+**How it works:** `HEADROOM_BACKEND=anthropic` tells Headroom to forward requests directly to
+Anthropic's API. Your OAuth token (from `claude login`) is passed through the proxy unchanged in
+the `Authorization: Bearer` header. Anthropic recognizes your subscription and bills accordingly.
 
 Configure with:
 
@@ -148,3 +161,5 @@ You should see compression statistics confirming requests flow through Headroom 
 
 - [Headroom Documentation](https://headroom-docs.vercel.app/docs/installation)
 - [Headroom GitHub](https://github.com/chopratejas/headroom)
+- [Claude Code — Environment variables](https://code.claude.com/docs/en/env-vars) — `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, etc.
+- [Claude Code — LLM Gateway](https://code.claude.com/docs/en/llm-gateway) — Routing Claude Code through proxies

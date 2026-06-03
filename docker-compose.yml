@@ -2,7 +2,7 @@ services:
   headroom:
     build: .
     container_name: headroom-proxy
-    entrypoint: ["headroom", "proxy"]
+    entrypoint: ["/entrypoint.sh"]
     restart: unless-stopped
     network_mode: host
     environment:
@@ -11,8 +11,21 @@ services:
       HEADROOM_PORT: ${HEADROOM_PORT:-8787}
       HEADROOM_MODE: ${HEADROOM_MODE:-token}
       HEADROOM_TELEMETRY: ${HEADROOM_TELEMETRY:-off}
+      HEADROOM_CODE_AWARE_ENABLED: ${HEADROOM_CODE_AWARE_ENABLED:-1}
+      HEADROOM_MEMORY: ${HEADROOM_MEMORY:-1}
+      HEADROOM_LEARN: ${HEADROOM_LEARN:-1}
       HEADROOM_WORKSPACE_DIR: /tmp/headroom-home/.headroom
       HEADROOM_CONFIG_DIR: /tmp/headroom-home/.headroom/config
+      # Backend selection — set in .env:
+      #   HEADROOM_BACKEND=anthropic    → Forward to Anthropic API (OAuth from `claude login` passed through, no API key needed)
+      #   HEADROOM_BACKEND=bedrock      → Forward to AWS Bedrock
+      #   HEADROOM_BACKEND=openrouter   → Forward to OpenRouter
+      #   HEADROOM_BACKEND=anyllm       → Forward to AnyLLM
+      #   (leave empty)                → Uses OPENAI_BASE_URL to point at your local OpenAI-compatible server
+      HEADROOM_BACKEND: ${HEADROOM_BACKEND:-}
+      # Only used when HEADROOM_BACKEND is empty (local OpenAI-compatible backend)
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://localhost:8001}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Cache the kompress ONNX model inside the persisted volume so it is
       # downloaded once, not on every restart (otherwise the proxy blocks on
       # a HuggingFace download at boot and :8787 stays unbound = healthcheck 7).
@@ -27,22 +40,11 @@ services:
       HF_HUB_DISABLE_XET: ${HF_HUB_DISABLE_XET:-1}
       HF_XET_DISABLE: ${HF_HUB_DISABLE_XET:-1}
       HF_HUB_DOWNLOAD_TIMEOUT: "30"
-      # Point Headroom proxy to your llama.cpp OpenAI-compatible API (same host)
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://localhost:8001}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HEADROOM_MIN_EVIDENCE: ${HEADROOM_MIN_EVIDENCE:-5}
+      HEADROOM_MEMORY_TOP_K: ${HEADROOM_MEMORY_TOP_K:-10}
     volumes:
       # Persistent memory and config storage
       - headroom-data:/tmp/headroom-home/.headroom
-    command: >
-      --host 0.0.0.0
-      --port ${HEADROOM_PORT:-8787}
-      --openai-api-url ${OPENAI_BASE_URL:-http://localhost:8001}
-      --mode ${HEADROOM_MODE:-token}
-      --code-aware
-      --memory
-      --learn
-      --min-evidence ${HEADROOM_MIN_EVIDENCE:-5}
-      --memory-top-k ${HEADROOM_MEMORY_TOP_K:-10}
 
   # Web dashboard (headroom-gui). Reads the proxy's /stats, /health, /metrics
   # endpoints and renders live token-savings charts. Reachable from the LAN
