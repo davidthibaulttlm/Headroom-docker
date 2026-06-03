@@ -1,10 +1,10 @@
-# Headroom Proxy for llama.cpp
+# Headroom Proxy
 
-Docker Compose setup for running [Headroom](https://github.com/chopratejas/headroom) as a compression proxy in front of a remote llama.cpp server.
+Docker Compose setup for [Headroom](https://github.com/chopratejas/headroom) as a compression proxy in front of any OpenAI-compatible LLM backend.
 
 ## What It Does
 
-Headroom sits between your AI client and llama.cpp, compressing all LLM traffic before it reaches the model. This saves **60-95% on tokens** while preserving answer quality through:
+Headroom sits between your AI client and your LLM backend, compressing all traffic before it reaches the model. This saves **60-95% on tokens** while preserving answer quality through:
 
 - **SmartCrusher** — JSON-aware compression of tool outputs, logs, and RAG chunks
 - **CacheAligner** — Prefix stabilization for provider cache hits
@@ -16,68 +16,23 @@ Headroom sits between your AI client and llama.cpp, compressing all LLM traffic 
 
 ## Quick Start
 
-### 1. Configure
+1. Configure [`.env`](.env) from [`.env.example`](.env.example)
+2. `docker compose up -d`
+3. Point your AI client at `http://<YOUR_SERVER_IP>:8787`
 
-```bash
-cp .env.example .env
-# Edit .env with your llama.cpp server address and API key
-```
-
-### 2. Build and Start
-
-```bash
-docker compose up -d --build
-```
-
-### 3. Verify
-
-```bash
-curl http://YOUR_SERVER:8787/health
-```
-
-### 4. Use
-
-Point any OpenAI-compatible client at the Headroom proxy:
-
-```bash
-export OPENAI_BASE_URL=http://YOUR_SERVER:8787/v1
-export OPENAI_API_KEY=your-api-key
-```
-
-Or with Claude Code / Cursor / Codex:
-
-```bash
-# Claude Code
-ANTHROPIC_BASE_URL=http://YOUR_SERVER:8787 claude
-
-# Cursor / OpenAI clients
-OPENAI_BASE_URL=http://YOUR_SERVER:8787/v1 cursor
-```
-
-## Files
-
-| File | Purpose |
-|------|---------|
-| [`docker-compose.yml`](docker-compose.yml) | Service definition with memory, learning, and code-aware flags |
-| [`.env`](.env) | Your local configuration (git-ignored) |
-| [`.env.example`](.env.example) | Full reference of all available parameters |
-| [`Dockerfile`](Dockerfile) | Custom image with tree-sitter code compression |
-
-## Configuration
-
-See [`.env.example`](.env.example) for every available parameter. Key settings:
+### Key Settings
 
 | Variable | Default | Description |
-|----------|---------|-------------|
-| `OPENAI_BASE_URL` | `http://192.168.0.3:8001` | Your llama.cpp server address |
-| `OPENAI_API_KEY` | — | API key for llama.cpp (if `--api-key` set) |
-| `HEADROOM_PORT` | `8787` | Proxy port on the host |
-| `HEADROOM_MODE` | `token` | `token` (max compression) or `cache` (cache stability) |
-| `HEADROOM_MEMORY_TOP_K` | `10` | Memories injected as context |
-| `HEADROOM_MIN_EVIDENCE` | `5` | Observations before learning persists |
-| `HEADROOM_TELEMETRY` | `off` | Set to `on` to enable anonymous telemetry |
+|---|---|---|
+| `OPENAI_BASE_URL` | `http://localhost:8001` | Your LLM backend endpoint |
+| `OPENAI_API_KEY` | — | API key for your backend |
+| `HEADROOM_PORT` | `8787` | Port the proxy listens on |
+| `HEADROOM_MODE` | `token` | Compression mode (`token` or `cache`) |
+| `HEADROOM_MEMORY_TOP_K` | `10` | Top memories to inject |
+| `HEADROOM_MIN_EVIDENCE` | `5` | Min observations before learning |
+| `HEADROOM_TELEMETRY` | `off` | Enable/disable telemetry |
 
-## Management
+### Managing the Proxy
 
 ```bash
 # Start
@@ -86,48 +41,52 @@ docker compose up -d
 # Stop
 docker compose down
 
-# Rebuild image
-docker compose build --no-cache
-
 # View logs
 docker compose logs -f
 
-# Restart
+# Restart after config changes
 docker compose restart
 ```
-
-## API Endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| `GET /health` | Health check with status and uptime |
-| `GET /stats` | Live session statistics |
-| `GET /stats-history` | Historical savings rollups |
-| `GET /metrics` | Prometheus-format metrics |
-| `POST /v1/chat/completions` | OpenAI-compatible chat (compressed) |
-| `POST /v1/messages` | Anthropic-compatible messages (compressed) |
-| `POST /v1/compress` | Compression-only endpoint |
 
 ## Architecture
 
 ```
-Your Client (Claude/Cursor/Codex)
-        │
-        ▼
-  Headroom Proxy (:8787)
-  ├─ Compress messages
-  ├─ Inject memory context
-  ├─ Learn patterns
-  └─ Forward to backend
-        │
-        ▼
-  llama.cpp Server (:8001)
-  └─ Qwen3.6-27B-UD-Q4_K_XL
+┌─────────────────────────────────────────────────────────────┐
+│  Your AI Client (Claude Code, Cursor, etc.)                 │
+│  └─ Points OPENAI_BASE_URL to :8787                         │
+└──────────────────────────────────┬──────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Headroom Proxy (:8787)                                     │
+│  ├─ SmartCrusher (JSON/code compression)                    │
+│  ├─ CacheAligner (cache hit optimization)                   │
+│  ├─ Code-Aware (AST-based pruning)                          │
+│  ├─ Memory (context injection)                              │
+│  └─ Learning (pattern adaptation)                           │
+└──────────────────────────────────┬──────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Your LLM Backend                                            │
+│  └─ Any OpenAI-compatible API                               │
+└─────────────────────────────────────────────────────────────┘
 ```
+
+## Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health` | Health check |
+| `GET` | `/stats` | Current compression statistics |
+| `GET` | `/stats-history` | Historical stats |
+| `GET` | `/metrics` | Prometheus-style metrics |
+| `POST` | `/v1/chat/completions` | Proxied chat completions |
+| `POST` | `/v1/completions` | Proxied completions |
 
 ## Integrating Headroom with Claude Code / Cursor
 
-Headroom works as a **drop-in OpenAI-compatible proxy**. Point your AI client's `OPENAI_BASE_URL` at the Headroom proxy instead of directly at the model. All requests flow through Headroom, which compresses them before forwarding to llama.cpp.
+Headroom works as a **drop-in OpenAI-compatible proxy**. Point your AI client's `OPENAI_BASE_URL` at the Headroom proxy instead of directly at the model. All requests flow through Headroom, which compresses them before forwarding to your LLM backend.
 
 ### Claude Code
 
@@ -159,28 +118,9 @@ In Cursor, go to **Settings → General → Proxy** (or **API Settings**):
 | **API Provider** | OpenAI Compatible |
 | **API Base URL** | `http://<YOUR_SERVER_IP>:8787` |
 | **API Key** | `mysecretkey` (or whatever you set in `.env`) |
-| **Model** | `llama3` (or whatever model llama.cpp is serving) |
+| **Model** | Your backend model name |
 
-Cursor will now route all chat/completion requests through Headroom → llama.cpp.
-
-### Request Flow
-
-```
-Claude Code / Cursor
-       │
-       │  (compressed by Headroom)
-       ▼
-  Headroom Proxy (:8787)
-  ├─ SmartCrusher (JSON/code compression)
-  ├─ CacheAligner (cache hit optimization)
-  ├─ Code-Aware (AST-based pruning)
-  ├─ Memory (context injection)
-  └─ Learning (pattern adaptation)
-       │
-       ▼
-  llama.cpp Server (:8001)
-  └─ Qwen3.6-27B-UD-Q4_K_XL
-```
+Cursor will now route all chat/completion requests through Headroom → your LLM backend.
 
 ## API Mode vs OAuth Mode — Cost Comparison
 
@@ -221,4 +161,3 @@ When using OAuth (e.g., Claude's built-in authentication), the provider manages 
 
 - [Headroom Documentation](https://headroom-docs.vercel.app/docs/installation)
 - [Headroom GitHub](https://github.com/chopratejas/headroom)
-- [llama.cpp](https://github.com/ggml-org/llama.cpp)
