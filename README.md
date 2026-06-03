@@ -53,7 +53,7 @@ docker compose restart
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │  Your AI Client (Claude Code, Cursor, etc.)                 │
-│  └─ Points OPENAI_BASE_URL to :8787                         │
+│  └─ Points API base URL to :8787                            │
 └──────────────────────────────────┬──────────────────────────┘
                                    │
                                    ▼
@@ -84,78 +84,65 @@ docker compose restart
 | `POST` | `/v1/chat/completions` | Proxied chat completions |
 | `POST` | `/v1/completions` | Proxied completions |
 
-## Integrating Headroom with Claude Code / Cursor
+## Connecting Your IDE to Headroom
 
-Headroom works as a **drop-in OpenAI-compatible proxy**. Point your AI client's `OPENAI_BASE_URL` at the Headroom proxy instead of directly at the model. All requests flow through Headroom, which compresses them before forwarding to your LLM backend.
+Headroom works as a **drop-in OpenAI-compatible proxy**. Point your AI client's base URL at the Headroom proxy and all requests will be compressed before reaching your LLM backend.
 
-### Claude Code
+### IDE-Specific Setup Guides
 
-Set the environment variable before launching:
+| Client | Guide |
+|---|---|
+| Claude Code (CLI) | [`docs/claude-code-cli.md`](docs/claude-code-cli.md) |
+| Claude Desktop | [`docs/claude-desktop.md`](docs/claude-desktop.md) |
+| OpenAI Codex | [`docs/codex.md`](docs/codex.md) |
+| Cursor | [`docs/cursor.md`](docs/cursor.md) |
+| VS Code + Claude Code Extension | [`docs/vscode-claude-code.md`](docs/vscode-claude-code.md) |
 
-```bash
-# Point Claude Code through Headroom
-export OPENAI_BASE_URL=http://<YOUR_SERVER_IP>:8787
-export OPENAI_API_KEY=mysecretkey
+### Connection Modes
 
-# Then launch Claude Code as usual
-claude
+Headroom supports two ways to connect, depending on your setup:
+
+#### 1. OpenAI-Compatible Provider
+
+Point your IDE at the Headroom proxy as an OpenAI-compatible endpoint. Headroom compresses the request, then forwards it to your configured LLM backend.
+
+```
+IDE → Headroom (:8787) → Compressed → Your LLM Backend
 ```
 
-Or add to your `~/.bashrc` / `~/.zshrc` for persistence:
-
-```bash
-echo 'export OPENAI_BASE_URL=http://192.168.0.3:8787' >> ~/.zshrc
-echo 'export OPENAI_API_KEY=mysecretkey' >> ~/.zshrc
-source ~/.zshrc
-```
-
-### Cursor
-
-In Cursor, go to **Settings → General → Proxy** (or **API Settings**):
+Configure your IDE with:
 
 | Setting | Value |
 |---|---|
-| **API Provider** | OpenAI Compatible |
 | **API Base URL** | `http://<YOUR_SERVER_IP>:8787` |
-| **API Key** | `mysecretkey` (or whatever you set in `.env`) |
 | **Model** | Your backend model name |
 
-Cursor will now route all chat/completion requests through Headroom → your LLM backend.
+#### 2. Direct Connection (Claude Code / Extensions)
 
-## API Mode vs OAuth Mode — Cost Comparison
+Claude Code and compatible extensions can connect directly through Headroom using `ANTHROPIC_BASE_URL`. Your existing OAuth session continues to work — credentials are forwarded through the proxy automatically.
 
-Headroom supports two authentication modes when connecting to provider APIs. Understanding the difference is critical for cost management.
+```
+IDE → Headroom (:8787) → Compressed → Anthropic API
+```
 
-### API Key Mode (Default)
+Configure with:
 
-Headroom forwards your API key directly to the backend. Every token that reaches the model is **billed at full price**.
+| Setting | Value |
+|---|---|
+| **ANTHROPIC_BASE_URL** | `http://<YOUR_SERVER_IP>:8787` |
 
-| | Without Headroom | With Headroom |
-|---|---|---|
-| Input tokens | 10,000 | ~2,000 (80% reduction) |
-| Cost (example) | $0.10 | $0.02 |
-| Savings | — | **~80%** |
+### Verify the Connection
 
-Headroom compresses your prompts before they reach the model, so you pay for far fewer tokens. The API key is simply passed through — Headroom does not manage billing.
+After configuring your IDE:
 
-### OAuth Mode
+1. Send a test message
+2. Check Headroom logs for compression activity:
 
-When using OAuth (e.g., Claude's built-in authentication), the provider manages billing on their side. Headroom **cannot compress tokens** in this mode because:
+```bash
+docker compose logs -f
+```
 
-1. OAuth requests are authenticated end-to-end between the client and provider
-2. The provider sees the original uncompressed request
-3. You are billed for every token the provider processes
-
-| | API Key + Headroom | OAuth (Direct) |
-|---|---|---|
-| Compression | ✅ Enabled | ❌ Not possible |
-| Token savings | 60-95% | 0% |
-| Billing control | You control the key | Provider-managed |
-| Best for | Cost-conscious users | Enterprise SSO setups |
-
-### Recommendation
-
-**Use API Key mode** with Headroom for maximum savings. Set `OPENAI_BASE_URL` to your Headroom proxy and pass your API key through the proxy. This ensures all compression, caching, and context optimization happens before tokens are counted against your billing.
+You should see compression statistics confirming requests flow through Headroom before reaching your LLM backend.
 
 ## References
 
